@@ -444,7 +444,12 @@ export function CrunchMapApp() {
                   </span>
                 )}
               </div>
+              <label htmlFor="schedule-title" className="sr-only">
+                Schedule title
+              </label>
               <input
+                id="schedule-title"
+                name="scheduleTitle"
                 type="text"
                 aria-label="Schedule title"
                 value={scheduleTitle}
@@ -530,11 +535,13 @@ export function CrunchMapApp() {
               </div>
 
               <div className="flex flex-wrap items-end gap-3 shrink-0">
-                <label className="block">
+                <label htmlFor="default-prep-days" className="block">
                   <span className="block font-mono text-[11px] uppercase text-[#525252]">
                     Default Prep Days
                   </span>
                   <input
+                    id="default-prep-days"
+                    name="defaultPrepDays"
                     type="number"
                     min={1}
                     max={14}
@@ -548,11 +555,13 @@ export function CrunchMapApp() {
                   />
                 </label>
 
-                <label className="block">
+                <label htmlFor="crunch-limit-hours" className="block">
                   <span className="block font-mono text-[11px] uppercase text-[#525252]">
                     Crunch Limit (h)
                   </span>
                   <input
+                    id="crunch-limit-hours"
+                    name="crunchLimitHours"
                     type="number"
                     min={1}
                     max={24}
@@ -567,11 +576,13 @@ export function CrunchMapApp() {
                   />
                 </label>
 
-                <label className="block">
+                <label htmlFor="max-date-changes" className="block">
                   <span className="block font-mono text-[11px] uppercase text-[#525252]">
                     Max Date Changes
                   </span>
                   <select
+                    id="max-date-changes"
+                    name="maxDateChanges"
                     aria-label="Max Date Changes"
                     value={settings.maxChanges === null ? "unlimited" : String(settings.maxChanges)}
                     onChange={(e) => {
@@ -616,7 +627,12 @@ export function CrunchMapApp() {
                 ))
               )}
               <form onSubmit={handleAddHoliday} className="inline-flex items-center gap-1">
+                <label htmlFor="holiday-date" className="sr-only">
+                  Add holiday date
+                </label>
                 <input
+                  id="holiday-date"
+                  name="holidayDate"
                   type="date"
                   aria-label="Add holiday date"
                   value={holidayInput}
@@ -937,9 +953,11 @@ export function CrunchMapApp() {
               </h2>
               <form onSubmit={handleAddItem} className="mt-3 space-y-2.5 text-xs">
                 <div>
-                  <label className="block font-mono uppercase text-[11px]">
+                  <label htmlFor="item-title" className="block font-mono uppercase text-[11px]">
                     Title *
                     <input
+                      id="item-title"
+                      name="itemTitle"
                       type="text"
                       value={formTitle}
                       onChange={(e) => setFormTitle(e.target.value)}
@@ -950,9 +968,11 @@ export function CrunchMapApp() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="block font-mono uppercase text-[11px]">
+                  <label htmlFor="item-course" className="block font-mono uppercase text-[11px]">
                     Course
                     <input
+                      id="item-course"
+                      name="itemCourse"
                       type="text"
                       value={formCourse}
                       onChange={(e) => setFormCourse(e.target.value)}
@@ -961,9 +981,11 @@ export function CrunchMapApp() {
                     />
                   </label>
 
-                  <label className="block font-mono uppercase text-[11px]">
+                  <label htmlFor="item-date" className="block font-mono uppercase text-[11px]">
                     Due / Exam Date *
                     <input
+                      id="item-date"
+                      name="itemDate"
                       type="date"
                       value={formDate}
                       onChange={(e) => setFormDate(e.target.value)}
@@ -973,9 +995,11 @@ export function CrunchMapApp() {
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
-                  <label className="block font-mono uppercase text-[11px]">
+                  <label htmlFor="item-effort" className="block font-mono uppercase text-[11px]">
                     Effort (h) *
                     <input
+                      id="item-effort"
+                      name="itemEffort"
                       type="number"
                       min={0}
                       step={0.5}
@@ -985,9 +1009,11 @@ export function CrunchMapApp() {
                     />
                   </label>
 
-                  <label className="block font-mono uppercase text-[11px]">
+                  <label htmlFor="item-weight" className="block font-mono uppercase text-[11px]">
                     Weight (tie)
                     <input
+                      id="item-weight"
+                      name="itemWeight"
                       type="number"
                       min={1}
                       max={100}
@@ -997,9 +1023,11 @@ export function CrunchMapApp() {
                     />
                   </label>
 
-                  <label className="block font-mono uppercase text-[11px]">
+                  <label htmlFor="item-kind" className="block font-mono uppercase text-[11px]">
                     Kind
                     <select
+                      id="item-kind"
+                      name="itemKind"
                       value={formKind}
                       onChange={(e) => setFormKind(e.target.value as ItemKind)}
                       className="mt-0.5 w-full px-2 py-1.5 border border-[#171717] bg-white font-mono"
@@ -1011,9 +1039,11 @@ export function CrunchMapApp() {
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
-                  <label className="block font-mono uppercase text-[11px]">
+                  <label htmlFor="item-prep-days" className="block font-mono uppercase text-[11px]">
                     Prep Days
                     <input
+                      id="item-prep-days"
+                      name="itemPrepDays"
                       type="number"
                       min={1}
                       max={14}
@@ -1024,9 +1054,11 @@ export function CrunchMapApp() {
                     />
                   </label>
 
-                  <label className="block font-mono uppercase text-[11px]">
+                  <label htmlFor="item-min-date" className="block font-mono uppercase text-[11px]">
                     Min Date
                     <input
+                      id="item-min-date"
+                      name="itemMinDate"
                       type="date"
                       value={formMinDate}
                       onChange={(e) => setFormMinDate(e.target.value)}
@@ -1034,9 +1066,11 @@ export function CrunchMapApp() {
                     />
                   </label>
 
-                  <label className="block font-mono uppercase text-[11px]">
+                  <label htmlFor="item-max-date" className="block font-mono uppercase text-[11px]">
                     Max Date
                     <input
+                      id="item-max-date"
+                      name="itemMaxDate"
                       type="date"
                       value={formMaxDate}
                       onChange={(e) => setFormMaxDate(e.target.value)}
@@ -1045,8 +1079,10 @@ export function CrunchMapApp() {
                   </label>
                 </div>
 
-                <label className="flex items-center gap-2 font-mono text-xs pt-1">
+                <label htmlFor="item-movable" className="flex items-center gap-2 font-mono text-xs pt-1">
                   <input
+                    id="item-movable"
+                    name="itemMovable"
                     type="checkbox"
                     checked={formMovable}
                     onChange={(e) => setFormMovable(e.target.checked)}
@@ -1184,7 +1220,12 @@ export function CrunchMapApp() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                <label htmlFor="csv-file" className="sr-only">
+                  Upload CSV file
+                </label>
                 <input
+                  id="csv-file"
+                  name="csvFile"
                   type="file"
                   accept=".csv,text/csv"
                   onChange={handleCsvFileUpload}
@@ -1198,7 +1239,12 @@ export function CrunchMapApp() {
                 </button>
               </div>
 
+              <label htmlFor="csv-text" className="sr-only">
+                CSV content
+              </label>
               <textarea
+                id="csv-text"
+                name="csvText"
                 rows={7}
                 value={csvText}
                 onChange={(e) => setCsvText(e.target.value)}
