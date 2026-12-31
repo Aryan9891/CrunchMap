@@ -65,6 +65,9 @@ export function CrunchMapApp() {
   const [showCsvModal, setShowCsvModal] = useState<boolean>(false);
   const [csvText, setCsvText] = useState<string>(CSV_TEMPLATE);
   const [csvErrors, setCsvErrors] = useState<string[]>([]);
+  const importBtnRef = useRef<HTMLButtonElement | null>(null);
+  const csvCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const wasCsvOpenRef = useRef<boolean>(false);
 
   // Holiday input
   const [holidayInput, setHolidayInput] = useState<string>("");
@@ -143,6 +146,27 @@ export function CrunchMapApp() {
       workerRef.current?.terminate();
     };
   }, []);
+
+  useEffect(() => {
+    if (showCsvModal) {
+      wasCsvOpenRef.current = true;
+      requestAnimationFrame(() => {
+        csvCloseBtnRef.current?.focus();
+      });
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          setShowCsvModal(false);
+        }
+      };
+      window.addEventListener("keydown", onKeyDown);
+      return () => window.removeEventListener("keydown", onKeyDown);
+    } else if (wasCsvOpenRef.current) {
+      wasCsvOpenRef.current = false;
+      requestAnimationFrame(() => {
+        importBtnRef.current?.focus();
+      });
+    }
+  }, [showCsvModal]);
 
   const handleProposeChanges = () => {
     if (workerRef.current) {
@@ -438,6 +462,7 @@ export function CrunchMapApp() {
                 Load Fictional Sample
               </button>
               <button
+                ref={importBtnRef}
                 type="button"
                 onClick={() => {
                   setCsvErrors([]);
@@ -1149,6 +1174,7 @@ export function CrunchMapApp() {
                   Import Schedule from CSV
                 </h2>
                 <button
+                  ref={csvCloseBtnRef}
                   type="button"
                   onClick={() => setShowCsvModal(false)}
                   className="font-mono text-xs px-2 py-0.5 border border-[#171717]"
