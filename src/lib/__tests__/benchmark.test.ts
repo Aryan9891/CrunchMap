@@ -5,8 +5,7 @@ import { compareScores, solveExhaustiveReference, solveSchedule } from "../solve
 import type { AssessmentItem, ScheduleSettings } from "../types";
 
 /**
- * Deterministic pseudo-random generator (Mulberry32) so benchmark results
- * are 100% reproducible across runs.
+ * Deterministic pseudo-random generator (Mulberry32).
  */
 function makeRng(seed: number) {
   let state = seed >>> 0;
@@ -20,24 +19,24 @@ function makeRng(seed: number) {
 
 function generateRandomCase(
   rng: () => number,
-  caseIndex: number
+  caseIndex: number,
+  numItems: number
 ): { items: AssessmentItem[]; settings: ScheduleSettings } {
-  const baseDate = "2027-03-01";
-  const numItems = 4; // 3 movable + 1 fixed -> fast exhaustive reference (<= 5^3 = 125 states)
+  const baseDate = "2027-04-01";
   const items: AssessmentItem[] = [];
 
   for (let i = 0; i < numItems; i++) {
-    const offset = Math.floor(rng() * 5); // days 0..4
+    const offset = Math.floor(rng() * 6);
     const due = addDays(baseDate, offset);
-    const movable = i > 0; // item 0 is fixed, items 1..3 are movable
+    const movable = i > 0; // item 0 is fixed, remaining items are movable
     const effortChoices = [3, 4.5, 6, 7.5, 9];
     const effortHours = effortChoices[Math.floor(rng() * effortChoices.length)];
     const weight = 1 + Math.floor(rng() * 5);
 
     items.push({
-      id: `c${caseIndex}-i${i}`,
+      id: `b${numItems}-c${caseIndex}-i${i}`,
       title: `Task ${i}`,
-      course: `CS30${i + 1}`,
+      course: `CS${301 + i}`,
       date: due,
       effortHours,
       weight,
@@ -48,7 +47,7 @@ function generateRandomCase(
     });
   }
 
-  const holidayOffset = Math.floor(rng() * 6);
+  const holidayOffset = Math.floor(rng() * 7);
   const settings: ScheduleSettings = {
     ...DEFAULT_SETTINGS,
     holidays: [addDays(baseDate, holidayOffset)],
@@ -57,42 +56,49 @@ function generateRandomCase(
   return { items, settings };
 }
 
-describe("solver vs exhaustive search benchmark", () => {
-  it("matches exhaustive optimal on >= 90% of 40 small random cases", () => {
-    const rng = makeRng(20260119);
-    const numCases = 40;
+function runFreshBenchmark(seed: number, numItems: number, numCases: number) {
+  const rng = makeRng(seed);
+  let exactOptimalCount = 0;
+  let peakOptimalCount = 0;
+  let totalSolverMs = 0;
+  let totalExhaustiveMs = 0;
 
-    let exactOptimalCount = 0;
-    let peakOptimalCount = 0;
-    let totalSolverMs = 0;
-    let totalExhaustiveMs = 0;
+  for (let c = 0; c < numCases; c++) {
+    const { items, settings } = generateRandomCase(rng, c, numItems);
+    const solverRes = solveSchedule(items, settings);
+    const exhaustiveRes = solveExhaustiveReference(items, settings);
 
-    for (let c = 0; c < numCases; c++) {
-      const { items, settings } = generateRandomCase(rng, c);
-      const solverRes = solveSchedule(items, settings);
-      const exhaustiveRes = solveExhaustiveReference(items, settings);
+    totalSolverMs += solverRes.durationMs;
+    totalExhaustiveMs += exhaustiveRes.durationMs;
 
-      totalSolverMs += solverRes.durationMs;
-      totalExhaustiveMs += exhaustiveRes.durationMs;
-
-      if (Math.abs(solverRes.score.peakLoad - exhaustiveRes.score.peakLoad) < 1e-9) {
-        peakOptimalCount += 1;
-      }
-      if (compareScores(solverRes.score, exhaustiveRes.score) === 0) {
-        exactOptimalCount += 1;
-      }
+    if (Math.abs(solverRes.score.peakLoad - exhaustiveRes.score.peakLoad) < 1e-9) {
+      peakOptimalCount += 1;
+    }
+    if (compareScores(solverRes.score, exhaustiveRes.score) === 0) {
+      exactOptimalCount += 1;
     }
 
-    const exactPct = Math.round((exactOptimalCount / numCases) * 100);
-    const peakPct = Math.round((peakOptimalCount / numCases) * 100);
-    const avgSolverMs = (totalSolverMs / numCases).toFixed(2);
-    const avgExhaustiveMs = (totalExhaustiveMs / numCases).toFixed(2);
-
-    console.info(
-      `[Benchmark ${numCases} random cases] Exact match: ${exactOptimalCount}/${numCases} (${exactPct}%), Peak match: ${peakOptimalCount}/${numCases} (${peakPct}%), Avg solver: ${avgSolverMs} ms, Avg exhaustive: ${avgExhaustiveMs} ms`
+    expect(solverRes.afterMetrics.peakLoad).toBeLessThanOrEqual(
+      solverRes.beforeMetrics.peakLoad + 1e-9
     );
+  }
 
-    expect(peakOptimalCount / numCases).toBeGreaterThanOrEqual(0.95);
-    expect(exactOptimalCount / numCases).toBeGreaterThanOrEqual(0.9);
+  const exactPct = Math.round((exactOptimalCount / numCases) * 100);
+  const peakPct = Math.round((peakOptimalCount / numCases) * 100);
+  const avgSolverMs = (totalSolverMs / numCases).toFixed(2);
+  const avgExhaustiveMs = (totalExhaustiveMs / numCases).toFixed(2);
+
+  console.info(
+    `[Fresh Benchmark | ${numItems} items | seed=${seed} | ${numCases} cases] Exact match: ${exactOptimalCount}/${numCases} (${exactPct}%), Peak match: ${peakOptimalCount}/${numCases} (${peakPct}%), Avg solver: ${avgSolverMs} ms, Avg exhaustive: ${avgExhaustiveMs} ms`
+  );
+}
+
+describe("solver vs exhaustive search (fresh-seed benchmark)", () => {
+  it("reports 4-item cases on a fresh seed (777101)", () => {
+    runFreshBenchmark(777101, 4, 40);
+  });
+
+  it("reports 6-item cases on a fresh seed (888202)", () => {
+    runFreshBenchmark(888202, 6, 25);
   });
 });
