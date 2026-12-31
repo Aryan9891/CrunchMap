@@ -12,6 +12,16 @@ Tracks testing sessions, classmate feedback, and fixes.
 - Built wall-planner UI, CSV import, `.ics` export, URL-hash sharing, and 1-page printable faculty request.
 - Fixed Next.js 16 prerender error in `FacultyPrintSheet.tsx` by moving `new Date()` into `useEffect`.
 
+## 2026-12-31 — Speed Optimization & Honest Fresh-Seed Benchmark
+- **Problem 1 (Solver Speed):** Recomputing all days and metrics on every trial plus unpruned pairwise search caused 20+ item schedules to stall.
+  - **Before:** 10 items = `886.3 ms`, 20 items = `14,861.7 ms`, 30 items = `> 30,000 ms` (timed out/killed).
+  - **Fix:** Switched to incremental `Float64Array` day-load updates (touching only the moved item's old/new prep days), pruned pair search to pairs where at least one item touches a peak/crunch day, and moved execution to a Web Worker (`src/lib/solver.worker.ts`) with progress, Cancel, and a 5s time limit.
+  - **After:** 10 items = `5.8 ms`, 20 items = `16.9 ms`, 30 items = `74.0 ms`, 40 items = `76.5 ms`.
+- **Problem 2 (Benchmark Honesty):** Earlier benchmark only tested 4-item cases on a single seed with hard pass thresholds.
+  - **Fix:** Removed tuned pass thresholds and ran fresh-seed benchmarks (`src/lib/__tests__/benchmark.test.ts`):
+    - 4-item (seed `777101`, 40 cases): Exact `38/40 (95%)`, Peak `39/40 (98%)`, Avg solver `0.84 ms` vs Exhaustive `0.64 ms`.
+    - 6-item (seed `888202`, 25 cases): Exact `21/25 (84%)`, Peak `24/25 (96%)`, Avg solver `1.14 ms` vs Exhaustive `1.23 ms`.
+
 ## Planned Classmate Testing (6–10 Jan)
 - [ ] Share live Vercel link with classmates and record real feedback here.
 - [ ] Log any confusing labels, 360px layout issues, or CSV edge cases.

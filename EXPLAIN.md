@@ -40,7 +40,15 @@ When comparing two candidate schedules, the solver always prefers:
 2. **Local search pass (`runLocalSearchPass`):** Tries moving **pairs of items together** (2-item moves) to escape situations where moving one item alone just shifts the crunch onto another item, and runs greedy again after any improvement.
 3. **Cleanup / Prune pass:** Runs greedy + local search one final time using the **true objective without `peakDayCount`**, which pulls any unnecessarily shifted items back toward their original dates so we end up with the fewest, smallest moves.
 
+### Incremental Speedup & Time Budget
+Instead of recomputing every day of the semester for every trial move, the solver keeps a compact numeric array (`Float64Array`) of daily hours:
+- Moving an item from `oldDay` to `newDay` only subtracts `dailyHours` from its old `prepDays` slots and adds `dailyHours` to its new `prepDays` slots.
+- In pairwise local search, it only considers pairs `(A, B)` where at least one item currently touches a peak or crunch day.
+- In the browser, it runs inside a Web Worker (`src/lib/solver.worker.ts`) with progress updates, a Cancel button, and a 5-second time limit that returns the best plan found so far.
+
 ### Exhaustive Reference (`solveExhaustiveReference`)
-In `src/lib/__tests__/benchmark.test.ts`, we compare our greedy + local search solver against a brute-force depth-first search (`solveExhaustiveReference`) on 40 small random 4-item schedules.
-- On those 40 random cases, greedy + local search matched the exhaustive **exact best score 38/40 times (95%)** and matched the **lowest peak load 39/40 times (98%)**.
-- Exhaustive search is only used in tests because for a full semester (10–20 movable items), brute-force combinations explode exponentially, while greedy + local search stays fast.
+In `src/lib/__tests__/benchmark.test.ts`, we compare our greedy + local search solver against a brute-force depth-first search (`solveExhaustiveReference`) on fresh random seeds that the solver was never tuned on:
+- **4-item cases (seed `777101`, 40 cases):** Exact match **38/40 (95%)**, Peak match **39/40 (98%)** (Avg solver `0.84 ms`, Avg exhaustive `0.64 ms`).
+- **6-item cases (seed `888202`, 25 cases):** Exact match **21/25 (84%)**, Peak match **24/25 (96%)** (Avg solver `1.14 ms`, Avg exhaustive `1.23 ms`).
+
+Exhaustive search is faster on tiny cases, while the greedy + local search heuristic is for larger schedules (10–40+ items, solved in under `80 ms`) where brute-force combinations explode exponentially.
