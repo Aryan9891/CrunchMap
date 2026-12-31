@@ -6,7 +6,7 @@ import { isValidISODate } from "@/lib/dates";
 import {
   computeDailyWorkloads,
   computeScheduleMetrics,
-  roundHours,
+  formatHours,
 } from "@/lib/formula";
 import { generateIcsCalendar } from "@/lib/ics";
 import {
@@ -666,7 +666,7 @@ export function CrunchMapApp() {
                     : "text-[#15803D]",
                 ].join(" ")}
               >
-                {metrics.peakLoad}h
+                {formatHours(metrics.peakLoad)}h
               </div>
               <div className="font-mono text-[11px] text-[#525252]">
                 {metrics.peakDate ?? "—"}
@@ -761,8 +761,8 @@ export function CrunchMapApp() {
                       : "Proposed Changes (A person decides: apply or discard)"}
                   </h2>
                   <p className="font-mono text-xs text-[#525252] mt-0.5">
-                    Peak: {solverResult.beforeMetrics.peakLoad}h -&gt;{" "}
-                    <strong>{solverResult.afterMetrics.peakLoad}h</strong> | Crunch Days:{" "}
+                    Peak: {formatHours(solverResult.beforeMetrics.peakLoad)}h -&gt;{" "}
+                    <strong>{formatHours(solverResult.afterMetrics.peakLoad)}h</strong> | Crunch Days:{" "}
                     {solverResult.beforeMetrics.crunchDays} -&gt;{" "}
                     <strong>{solverResult.afterMetrics.crunchDays}</strong> |{" "}
                     {solverResult.proposedChanges.length} moves (
@@ -846,7 +846,7 @@ export function CrunchMapApp() {
                             {row.label} {isCurrent ? "(Active)" : ""}
                           </div>
                           <div className="mt-1">
-                            Peak: <strong>{row.peakLoad}h</strong>
+                            Peak: <strong>{formatHours(row.peakLoad)}h</strong>
                           </div>
                           <div>
                             Crunch: <strong>{row.crunchDays}d</strong>
@@ -902,7 +902,7 @@ export function CrunchMapApp() {
                           : "text-[#171717]",
                       ].join(" ")}
                     >
-                      {selectedDayData.totalHours}h / {settings.crunchLimitHours}h limit
+                      {formatHours(selectedDayData.totalHours)}h / {settings.crunchLimitHours}h limit
                     </span>
                   </div>
 
@@ -931,7 +931,7 @@ export function CrunchMapApp() {
                           </div>
                           <div className="text-[#525252] mt-0.5">
                             Due {c.dueDate} ({c.prepDays}d prep) -&gt;{" "}
-                            <strong>{roundHours(c.hours)}h</strong> today
+                            <strong>{formatHours(c.hours)}h</strong> today
                           </div>
                         </div>
                       ))}

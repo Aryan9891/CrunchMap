@@ -2,6 +2,7 @@
 
 import React, { useRef } from "react";
 import { addDays, eachDateInRange, parseISODate } from "@/lib/dates";
+import { formatHours } from "@/lib/formula";
 import type { DayWorkload } from "@/lib/types";
 
 interface WallCalendarProps {
@@ -150,7 +151,7 @@ export function WallCalendar({
                 isCrunch ? "text-[#B91C1C]" : "text-[#171717]",
               ].join(" ")}
             >
-              {totalHours > 0 ? `${totalHours}h` : "0h"}
+              {totalHours > 0 ? `${formatHours(totalHours)}h` : "0h"}
             </span>
           </div>
 

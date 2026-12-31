@@ -3,6 +3,7 @@ import {
   computeDailyWorkloads,
   computeScheduleMetrics,
   DEFAULT_SETTINGS,
+  formatHours,
   getItemPrepWindow,
 } from "../formula";
 import type { AssessmentItem, ScheduleSettings } from "../types";
@@ -118,5 +119,18 @@ describe("workload formula", () => {
     const days = computeDailyWorkloads([item], settings);
     expect(days.find((d) => d.date === "2027-02-09")?.isHoliday).toBe(true);
     expect(days.find((d) => d.date === "2027-02-09")?.totalHours).toBe(2);
+  });
+
+  it("formats display hours to at most 2 decimals without altering crunch near 6h", () => {
+    expect(formatHours(13.3333)).toBe("13.33");
+    expect(formatHours(1.5)).toBe("1.5");
+    expect(formatHours(6)).toBe("6");
+    expect(formatHours(6.004)).toBe("6");
+
+    // 18.01h / 3d = 6.0033...h/day -> strictly > 6h, so crunch flag stays true
+    const nearLimitItem = makeItem({ date: "2027-02-10", effortHours: 18.01, prepDays: 3 });
+    const days = computeDailyWorkloads([nearLimitItem], DEFAULT_SETTINGS);
+    expect(days[0].isCrunch).toBe(true);
+    expect(formatHours(days[0].totalHours)).toBe("6");
   });
 });

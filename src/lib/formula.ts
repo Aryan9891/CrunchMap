@@ -24,6 +24,15 @@ export function roundHours(hours: number): number {
 }
 
 /**
+ * Formats hours for UI display (at most 2 decimal places) without affecting
+ * internal formula or solver precision.
+ */
+export function formatHours(hours: number): string {
+  const rounded = Math.round(hours * 100) / 100;
+  return String(Object.is(rounded, -0) ? 0 : rounded);
+}
+
+/**
  * Returns the effective integer prep days (>= 1) for an item.
  */
 export function getPrepDaysForItem(

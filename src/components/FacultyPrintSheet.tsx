@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { computeScheduleMetrics } from "@/lib/formula";
+import { computeScheduleMetrics, formatHours } from "@/lib/formula";
 import type { SolverResult } from "@/lib/solver";
 import type { AssessmentItem, ScheduleSettings } from "@/lib/types";
 
@@ -69,10 +69,10 @@ export function FacultyPrintSheet({
             <tr>
               <td className="border border-black px-2 py-1">Peak Daily Load</td>
               <td className="border border-black px-2 py-1 text-right">
-                {before.peakLoad}h {before.peakDate ? `(${before.peakDate})` : ""}
+                {formatHours(before.peakLoad)}h {before.peakDate ? `(${before.peakDate})` : ""}
               </td>
               <td className="border border-black px-2 py-1 text-right">
-                {after.peakLoad}h {after.peakDate ? `(${after.peakDate})` : ""}
+                {formatHours(after.peakLoad)}h {after.peakDate ? `(${after.peakDate})` : ""}
               </td>
             </tr>
             <tr>
