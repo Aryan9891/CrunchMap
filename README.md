@@ -20,6 +20,9 @@ Measured in `src/lib/__tests__/benchmark.test.ts` on fresh seeds that the solver
 
 The exhaustive reference is faster on tiny cases (like 4 items), and the heuristic is for larger schedules where exhaustive search is infeasible ($O(k^n)$ combinations).
 
+### Limits
+With a limit of 3 changes, on 60 random 6-item cases the solver matched exhaustive search exactly in 45 and matched the peak load in 52. It can miss a better plan.
+
 ### Larger-Schedule Timing (`src/lib/__tests__/timing.test.ts`)
 - **10 items:** `5.8 ms`
 - **20 items:** `16.9 ms`
