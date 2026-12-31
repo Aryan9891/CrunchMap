@@ -27,12 +27,12 @@ describe("CSV, ICS, and URL-hash sharing", () => {
     expect(ics).toContain("SUMMARY:[Due] CS301 Operating Systems: OS Process Scheduler Lab");
   });
 
-  it("round-trips schedule state through URL hash compression", () => {
+  it("round-trips schedule state through URL hash compression including maxChanges", () => {
     const payload = {
       v: 1 as const,
       title: "Demo Class",
       items: SAMPLE_ITEMS,
-      settings: SAMPLE_SETTINGS,
+      settings: { ...SAMPLE_SETTINGS, maxChanges: 5 },
     };
     const encoded = encodeScheduleToHash(payload);
     const decoded = decodeScheduleFromHash(`#data=${encoded}`);
@@ -41,6 +41,16 @@ describe("CSV, ICS, and URL-hash sharing", () => {
     expect(decoded!.title).toBe("Demo Class");
     expect(decoded!.items).toHaveLength(SAMPLE_ITEMS.length);
     expect(decoded!.settings.crunchLimitHours).toBe(SAMPLE_SETTINGS.crunchLimitHours);
+    expect(decoded!.settings.maxChanges).toBe(5);
+
+    const unlimitedPayload = {
+      ...payload,
+      settings: { ...SAMPLE_SETTINGS, maxChanges: null },
+    };
+    const decodedUnlimited = decodeScheduleFromHash(
+      `#data=${encodeScheduleToHash(unlimitedPayload)}`
+    );
+    expect(decodedUnlimited!.settings.maxChanges).toBeNull();
     expect(decodeScheduleFromHash("#data=corrupted-not-valid")).toBeNull();
   });
 });

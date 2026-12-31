@@ -6,6 +6,7 @@ export const SAMPLE_SETTINGS: ScheduleSettings = {
   defaultPrepDays: 3,
   crunchLimitHours: 6,
   holidays: ["2027-02-14", "2027-02-21"],
+  maxChanges: 3,
 };
 
 /**

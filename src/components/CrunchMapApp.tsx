@@ -16,7 +16,9 @@ import {
 } from "@/lib/sampleData";
 import { decodeScheduleFromHash, encodeScheduleToHash } from "@/lib/share";
 import {
+  computeLimitComparison,
   solveSchedule,
+  type LimitComparisonRow,
   type SolverProgress,
   type SolverResult,
 } from "@/lib/solver";
@@ -49,6 +51,9 @@ export function CrunchMapApp() {
 
   // Solver state
   const [solverResult, setSolverResult] = useState<SolverResult | null>(null);
+  const [limitComparison, setLimitComparison] = useState<LimitComparisonRow[] | null>(
+    null
+  );
   const [previewProposed, setPreviewProposed] = useState<boolean>(false);
   const [isSolving, setIsSolving] = useState<boolean>(false);
   const [solverProgress, setSolverProgress] = useState<SolverProgress | null>(null);
@@ -129,6 +134,7 @@ export function CrunchMapApp() {
     setSolverProgress(null);
     setSolverCancelled(false);
     setSolverResult(null);
+    setLimitComparison(null);
     setPreviewProposed(false);
   };
 
@@ -145,11 +151,13 @@ export function CrunchMapApp() {
     }
     setSolverCancelled(false);
     setSolverResult(null);
+    setLimitComparison(null);
     setPreviewProposed(false);
 
     if (typeof Worker === "undefined") {
       const result = solveSchedule(items, settings, { timeLimitMs: 5000 });
       setSolverResult(result);
+      setLimitComparison(computeLimitComparison(items, settings, 1000));
       setPreviewProposed(result.proposedChanges.length > 0);
       return;
     }
@@ -170,6 +178,7 @@ export function CrunchMapApp() {
         setIsSolving(false);
         setSolverProgress(null);
         setSolverResult(msg.result);
+        setLimitComparison(msg.limitComparison);
         setPreviewProposed(msg.result.proposedChanges.length > 0);
         worker.terminate();
         workerRef.current = null;
@@ -183,6 +192,7 @@ export function CrunchMapApp() {
       setSolverProgress(null);
       const fallback = solveSchedule(items, settings, { timeLimitMs: 5000 });
       setSolverResult(fallback);
+      setLimitComparison(computeLimitComparison(items, settings, 1000));
       setPreviewProposed(fallback.proposedChanges.length > 0);
     };
 
@@ -531,6 +541,29 @@ export function CrunchMapApp() {
                     className="mt-0.5 w-24 font-mono text-sm px-2 py-1 border border-[#171717] bg-white"
                   />
                 </label>
+
+                <label className="block">
+                  <span className="block font-mono text-[11px] uppercase text-[#525252]">
+                    Max Date Changes
+                  </span>
+                  <select
+                    aria-label="Max Date Changes"
+                    value={settings.maxChanges === null ? "unlimited" : String(settings.maxChanges)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      const next = raw === "unlimited" ? null : Math.max(0, Number(raw));
+                      setSettings((prev) => ({ ...prev, maxChanges: next }));
+                      invalidateSolver();
+                    }}
+                    className="mt-0.5 w-28 font-mono text-sm px-2 py-1 border border-[#171717] bg-white"
+                  >
+                    <option value="1">1 change</option>
+                    <option value="2">2 changes</option>
+                    <option value="3">3 changes</option>
+                    <option value="5">5 changes</option>
+                    <option value="unlimited">Unlimited</option>
+                  </select>
+                </label>
               </div>
             </div>
 
@@ -748,6 +781,43 @@ export function CrunchMapApp() {
                     </li>
                   ))}
                 </ul>
+              )}
+
+              {limitComparison && limitComparison.length > 0 && (
+                <div className="mt-3 pt-2.5 border-t border-[#D4CFC4]">
+                  <div className="font-mono text-[11px] uppercase text-[#525252] mb-1.5">
+                    Tradeoff Comparison (real solver runs at 1, 3, 5, and unlimited changes)
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {limitComparison.map((row) => {
+                      const isCurrent = row.limit === settings.maxChanges;
+                      return (
+                        <div
+                          key={row.label}
+                          className={[
+                            "border p-2 font-mono text-xs",
+                            isCurrent
+                              ? "border-2 border-[#171717] bg-[#F2EFE7]"
+                              : "border-[#D4CFC4] bg-white",
+                          ].join(" ")}
+                        >
+                          <div className="font-bold uppercase">
+                            {row.label} {isCurrent ? "(Active)" : ""}
+                          </div>
+                          <div className="mt-1">
+                            Peak: <strong>{row.peakLoad}h</strong>
+                          </div>
+                          <div>
+                            Crunch: <strong>{row.crunchDays}d</strong>
+                          </div>
+                          <div className="text-[11px] text-[#525252]">
+                            {row.movesCount} moves / {row.totalDaysShifted}d shifted
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
             </section>
           )}

@@ -31,8 +31,18 @@ export interface SolverProgress {
 
 export interface SolveOptions {
   timeLimitMs?: number;
+  maxChanges?: number | null;
   onProgress?: (progress: SolverProgress) => void;
   shouldCancel?: () => boolean;
+}
+
+export interface LimitComparisonRow {
+  limit: number | null;
+  label: string;
+  peakLoad: number;
+  crunchDays: number;
+  movesCount: number;
+  totalDaysShifted: number;
 }
 
 export interface SolverResult {
@@ -344,6 +354,7 @@ function itemTouchesPeakOrCrunch(
 function runGreedyIncremental(
   state: IncrementalState,
   usePeakTieBreak: boolean,
+  maxChanges: number | null,
   isStopped: () => boolean
 ): boolean {
   let currentScore = readStateScore(state);
@@ -365,6 +376,9 @@ function runGreedyIncremental(
         if (candidateDay === savedDay) continue;
 
         moveItemIncremental(state, i, candidateDay);
+        if (maxChanges !== null && state.movesCount > maxChanges) {
+          continue;
+        }
         const trialScore = readStateScore(state);
         const better = usePeakTieBreak
           ? compareSearchScores(trialScore, bestScore) < 0
@@ -396,6 +410,7 @@ function runGreedyIncremental(
 function runLocalSearchIncremental(
   state: IncrementalState,
   usePeakTieBreak: boolean,
+  maxChanges: number | null,
   isStopped: () => boolean
 ): void {
   const movableIndices: number[] = [];
@@ -445,6 +460,9 @@ function runLocalSearchIncremental(
             if (dateA === savedA && dateB === savedB) continue;
 
             moveItemIncremental(state, idxB, dateB);
+            if (maxChanges !== null && state.movesCount > maxChanges) {
+              continue;
+            }
             const trialScore = readStateScore(state);
             const better = usePeakTieBreak
               ? compareSearchScores(trialScore, bestScore) < 0
@@ -468,7 +486,7 @@ function runLocalSearchIncremental(
     if (bestA === -1) break;
     moveItemIncremental(state, bestA, bestDayA);
     moveItemIncremental(state, bestB, bestDayB);
-    runGreedyIncremental(state, usePeakTieBreak, isStopped);
+    runGreedyIncremental(state, usePeakTieBreak, maxChanges, isStopped);
     currentScore = readStateScore(state);
   }
 }
@@ -508,19 +526,21 @@ export function solveSchedule(
 ): SolverResult {
   const t0 = performance.now();
   const timeLimitMs = options.timeLimitMs ?? DEFAULT_TIME_LIMIT_MS;
+  const maxChanges =
+    options.maxChanges !== undefined ? options.maxChanges : settings.maxChanges;
   const originalItems = items.map((item) => ({ ...item }));
   const beforeMetrics = computeScheduleMetrics(originalItems, settings);
   const initialScore = scoreCandidate(originalItems, originalItems, settings).score;
 
   const hasMovable = originalItems.some((item) => item.movable);
-  if (!hasMovable) {
+  if (!hasMovable || (maxChanges !== null && maxChanges <= 0)) {
     return {
       items: originalItems,
       beforeMetrics,
       afterMetrics: beforeMetrics,
       proposedChanges: [],
       score: initialScore,
-      status: "no_movable_items",
+      status: hasMovable ? "unchanged" : "no_movable_items",
       timedOut: false,
       cancelled: false,
       durationMs: roundHours(performance.now() - t0),
@@ -548,7 +568,7 @@ export function solveSchedule(
   const state = createIncrementalState(originalItems, allowedByIndex, settings);
 
   options.onProgress?.({ phase: "greedy", percent: 15, elapsedMs: 0 });
-  runGreedyIncremental(state, true, isStopped);
+  runGreedyIncremental(state, true, maxChanges, isStopped);
 
   if (!isStopped()) {
     options.onProgress?.({
@@ -556,7 +576,7 @@ export function solveSchedule(
       percent: 45,
       elapsedMs: Math.round(performance.now() - t0),
     });
-    runLocalSearchIncremental(state, true, isStopped);
+    runLocalSearchIncremental(state, true, maxChanges, isStopped);
   }
 
   if (!isStopped()) {
@@ -565,9 +585,9 @@ export function solveSchedule(
       percent: 80,
       elapsedMs: Math.round(performance.now() - t0),
     });
-    runGreedyIncremental(state, false, isStopped);
+    runGreedyIncremental(state, false, maxChanges, isStopped);
     if (!isStopped()) {
-      runLocalSearchIncremental(state, false, isStopped);
+      runLocalSearchIncremental(state, false, maxChanges, isStopped);
     }
   }
 
@@ -603,12 +623,45 @@ export function solveSchedule(
 }
 
 /**
+ * Runs the real solver at 1, 3, 5, and unlimited changes so the user can
+ * compare how much peak load and crunch days improve at each limit.
+ */
+export function computeLimitComparison(
+  items: AssessmentItem[],
+  settings: ScheduleSettings,
+  timeLimitPerRunMs = 1000
+): LimitComparisonRow[] {
+  const limits: Array<{ limit: number | null; label: string }> = [
+    { limit: 1, label: "1 change" },
+    { limit: 3, label: "3 changes" },
+    { limit: 5, label: "5 changes" },
+    { limit: null, label: "Unlimited" },
+  ];
+
+  return limits.map(({ limit, label }) => {
+    const res = solveSchedule(items, settings, {
+      maxChanges: limit,
+      timeLimitMs: timeLimitPerRunMs,
+    });
+    return {
+      limit,
+      label,
+      peakLoad: res.afterMetrics.peakLoad,
+      crunchDays: res.afterMetrics.crunchDays,
+      movesCount: res.score.movesCount,
+      totalDaysShifted: res.score.totalDaysShifted,
+    };
+  });
+}
+
+/**
  * Exhaustive reference solver used ONLY in benchmarks and tests on small cases.
  */
 export function solveExhaustiveReference(
   items: AssessmentItem[],
   settings: ScheduleSettings,
-  maxStates = 250_000
+  maxStates = 250_000,
+  maxChanges: number | null = settings.maxChanges
 ): SolverResult {
   const t0 = performance.now();
   const originalItems = items.map((item) => ({ ...item }));
@@ -624,6 +677,7 @@ export function solveExhaustiveReference(
 
   function dfs(idx: number) {
     if (statesVisited >= maxStates) return;
+    if (maxChanges !== null && state.movesCount > maxChanges) return;
     if (idx === state.currDay.length) {
       statesVisited += 1;
       const trialScore = readStateScore(state);

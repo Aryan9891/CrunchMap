@@ -43,7 +43,8 @@ export function FacultyPrintSheet({
           <p className="text-[11px]">
             Prepared using CrunchMap | Formula: effort hours spread evenly over{" "}
             {settings.defaultPrepDays} prep days ending on due date (crunch limit:{" "}
-            {settings.crunchLimitHours}h/day)
+            {settings.crunchLimitHours}h/day, max date changes:{" "}
+            {settings.maxChanges === null ? "Unlimited" : settings.maxChanges})
           </p>
         </div>
         <div className="text-right font-mono text-[11px]">

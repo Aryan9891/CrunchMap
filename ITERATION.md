@@ -22,6 +22,12 @@ Tracks testing sessions, classmate feedback, and fixes.
     - 4-item (seed `777101`, 40 cases): Exact `38/40 (95%)`, Peak `39/40 (98%)`, Avg solver `0.84 ms` vs Exhaustive `0.64 ms`.
     - 6-item (seed `888202`, 25 cases): Exact `21/25 (84%)`, Peak `24/25 (96%)`, Avg solver `1.14 ms` vs Exhaustive `1.23 ms`.
 
+## 2026-12-31 — Max Date Changes Setting & Tradeoff Comparison
+- Added `maxChanges` (`number | null`, default `3`) to `ScheduleSettings`, persisted in shared URL hashes (`src/lib/share.ts`) and printed on the 1-page faculty request (`src/components/FacultyPrintSheet.tsx`).
+- Enforced `movesCount <= maxChanges` in `solveSchedule` and `solveExhaustiveReference` (`src/lib/solver.ts`).
+- Added `computeLimitComparison` (executed in the Web Worker) to show real solver runs at `1`, `3`, `5`, and `Unlimited` changes.
+- Verified `25 / 25` tests passing (`npm test`, `992 ms` total), including `timing.test.ts` (`10` items: `8.9 ms`, `20` items: `11.1 ms`, `30` items: `15.2 ms`, `40` items: `28.7 ms` at default `maxChanges = 3`).
+
 ## Planned Classmate Testing (6–10 Jan)
 - [ ] Share live Vercel link with classmates and record real feedback here.
 - [ ] Log any confusing labels, 360px layout issues, or CSV edge cases.

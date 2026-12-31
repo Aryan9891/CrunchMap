@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS: ScheduleSettings = {
   defaultPrepDays: 3,
   crunchLimitHours: 6,
   holidays: [],
+  maxChanges: 3,
 };
 
 /**

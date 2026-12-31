@@ -45,6 +45,7 @@ describe("workload formula", () => {
       defaultPrepDays: 4,
       crunchLimitHours: 6,
       holidays: [],
+      maxChanges: 3,
     };
     const days = computeDailyWorkloads([item], customSettings);
     expect(days).toHaveLength(1);
@@ -112,6 +113,7 @@ describe("workload formula", () => {
       defaultPrepDays: 3,
       crunchLimitHours: 6,
       holidays: ["2027-02-09"],
+      maxChanges: 3,
     };
     const days = computeDailyWorkloads([item], settings);
     expect(days.find((d) => d.date === "2027-02-09")?.isHoliday).toBe(true);

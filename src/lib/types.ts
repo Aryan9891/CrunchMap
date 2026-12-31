@@ -28,6 +28,8 @@ export interface ScheduleSettings {
   crunchLimitHours: number;
   /** Blocked dates (YYYY-MM-DD) that movable items cannot land on. */
   holidays: string[];
+  /** Maximum number of items the solver may move (default: 3; null = unlimited). */
+  maxChanges: number | null;
 }
 
 export interface DayContribution {

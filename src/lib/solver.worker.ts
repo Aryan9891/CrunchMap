@@ -1,6 +1,12 @@
 /// <reference lib="webworker" />
 
-import { solveSchedule, type SolverProgress, type SolverResult } from "./solver";
+import {
+  computeLimitComparison,
+  solveSchedule,
+  type LimitComparisonRow,
+  type SolverProgress,
+  type SolverResult,
+} from "./solver";
 import type { AssessmentItem, ScheduleSettings } from "./types";
 
 export type SolverWorkerRequest = {
@@ -12,7 +18,11 @@ export type SolverWorkerRequest = {
 
 export type SolverWorkerResponse =
   | { type: "progress"; progress: SolverProgress }
-  | { type: "result"; result: SolverResult };
+  | {
+      type: "result";
+      result: SolverResult;
+      limitComparison: LimitComparisonRow[];
+    };
 
 self.onmessage = (event: MessageEvent<SolverWorkerRequest>) => {
   const msg = event.data;
@@ -26,6 +36,12 @@ self.onmessage = (event: MessageEvent<SolverWorkerRequest>) => {
     },
   });
 
-  const done: SolverWorkerResponse = { type: "result", result };
+  const limitComparison = computeLimitComparison(msg.items, msg.settings, 1000);
+
+  const done: SolverWorkerResponse = {
+    type: "result",
+    result,
+    limitComparison,
+  };
   self.postMessage(done);
 };

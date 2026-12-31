@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../formula";
 import { SAMPLE_ITEMS, SAMPLE_SETTINGS } from "../sampleData";
-import { solveExhaustiveReference, solveSchedule } from "../solver";
+import {
+  computeLimitComparison,
+  solveExhaustiveReference,
+  solveSchedule,
+} from "../solver";
 import type { AssessmentItem, ScheduleSettings } from "../types";
 
 function makeItem(overrides: Partial<AssessmentItem> = {}): AssessmentItem {
@@ -38,6 +42,7 @@ describe("solver", () => {
       defaultPrepDays: 3,
       crunchLimitHours: 6,
       holidays: ["2027-02-14", "2027-02-16"],
+      maxChanges: 3,
     };
     const items = [
       makeItem({
@@ -65,6 +70,7 @@ describe("solver", () => {
       defaultPrepDays: 3,
       crunchLimitHours: 6,
       holidays: ["2027-02-17", "2027-02-18"],
+      maxChanges: 3,
     };
     const items = [
       makeItem({
@@ -171,5 +177,34 @@ describe("solver", () => {
     expect(greedyLocal.afterMetrics.crunchDays).toBe(
       exhaustive.afterMetrics.crunchDays
     );
+  });
+
+  it("enforces maxChanges cap (0, 1, 3, unlimited) and computes real comparison rows", () => {
+    const items = [
+      makeItem({ id: "m1", date: "2027-02-15", effortHours: 6 }),
+      makeItem({ id: "m2", date: "2027-02-15", effortHours: 6 }),
+      makeItem({ id: "m3", date: "2027-02-15", effortHours: 6 }),
+      makeItem({ id: "m4", date: "2027-02-15", effortHours: 6 }),
+    ];
+
+    const res0 = solveSchedule(items, { ...DEFAULT_SETTINGS, maxChanges: 0 });
+    expect(res0.proposedChanges).toHaveLength(0);
+
+    const res1 = solveSchedule(items, { ...DEFAULT_SETTINGS, maxChanges: 1 });
+    expect(res1.proposedChanges.length).toBeLessThanOrEqual(1);
+
+    const exh1 = solveExhaustiveReference(
+      items,
+      { ...DEFAULT_SETTINGS, maxChanges: 1 },
+      250_000,
+      1
+    );
+    expect(res1.afterMetrics.peakLoad).toBe(exh1.afterMetrics.peakLoad);
+
+    const comparison = computeLimitComparison(items, DEFAULT_SETTINGS);
+    expect(comparison.map((r) => r.limit)).toEqual([1, 3, 5, null]);
+    expect(comparison[0].movesCount).toBeLessThanOrEqual(1);
+    expect(comparison[1].movesCount).toBeLessThanOrEqual(3);
+    expect(comparison[3].peakLoad).toBeLessThanOrEqual(comparison[0].peakLoad);
   });
 });

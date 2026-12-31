@@ -57,6 +57,14 @@ export function decodeScheduleFromHash(hashValue: string): SharedPayload | null 
         Number.isFinite(item.effortHours)
     );
 
+    const rawMax = parsed.settings.maxChanges;
+    const maxChanges =
+      rawMax === null
+        ? null
+        : typeof rawMax === "number" && Number.isFinite(rawMax) && rawMax >= 0
+          ? Math.floor(rawMax)
+          : 3;
+
     return {
       v: 1,
       title: typeof parsed.title === "string" ? parsed.title : "Shared Schedule",
@@ -65,6 +73,7 @@ export function decodeScheduleFromHash(hashValue: string): SharedPayload | null 
         defaultPrepDays: Math.max(1, Math.floor(parsed.settings.defaultPrepDays)),
         crunchLimitHours: Math.max(0.5, parsed.settings.crunchLimitHours),
         holidays: parsed.settings.holidays.filter((h) => isValidISODate(h)),
+        maxChanges,
       },
     };
   } catch {
