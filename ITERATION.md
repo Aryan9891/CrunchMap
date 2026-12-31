@@ -28,6 +28,15 @@ Tracks testing sessions, classmate feedback, and fixes.
 - Added `computeLimitComparison` (executed in the Web Worker) to show real solver runs at `1`, `3`, `5`, and `Unlimited` changes.
 - Verified `25 / 25` tests passing (`npm test`, `992 ms` total), including `timing.test.ts` (`10` items: `8.9 ms`, `20` items: `11.1 ms`, `30` items: `15.2 ms`, `40` items: `28.7 ms` at default `maxChanges = 3`).
 
+## 2026-12-31 — Automated Testing by an AI Agent (Live Browser QA)
+- Tested `https://crunchmap-eta.vercel.app` end-to-end in a real browser using fictional data only (walkthroughs, 100-item stress test, empty/fixed/holiday/past-date/long-name/CSV-quoting/corrupted-hash edge cases, `360px` viewport, keyboard navigation, console/network check, and 3-day hand-verified formula math).
+- **Bugs found & fixed (1 commit each):**
+  1. `Escape` key did not close the `Import CSV` modal; added `Escape` handler and focus management (focus moves into modal on open and returns to `Import CSV` button on close).
+  2. Form inputs lacked `id` / `name` attributes (23 DevTools issues); added `id`, `name`, and `<label htmlFor>` associations.
+  3. Clicking `Reset to Template` in the CSV modal left the previous error banner visible; cleared `csvErrors` on reset.
+  4. Non-terminating fractions (e.g., `4h / 3d`) displayed 4 decimal places (`13.3333h`); added `formatHours` for display-only rounding (<= 2 decimals) without changing internal formula/solver precision or crunch boundary detection.
+- Verified `26 / 26` unit tests passing (`npm test`, `967 ms`) and clean production build (`npm run build`).
+
 ## Planned Classmate Testing (6–10 Jan)
 - [ ] Share live Vercel link with classmates and record real feedback here.
 - [ ] Log any confusing labels, 360px layout issues, or CSV edge cases.
