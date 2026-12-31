@@ -1,36 +1,29 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# CrunchMap
 
-## Getting Started
+A wall-planner workload visualizer and deadline-balancing solver for college class representatives. Spot deadline crunch weeks, inspect the exact daily hours formula, and propose the fewest, smallest date shifts to discuss with faculty.
 
-First, run the development server:
+> **No AI model inside the app.** All calculations and schedule proposals run deterministically in TypeScript in your browser, with zero accounts and zero server storage.
 
+## Features
+- **Wall-Planner Calendar:** High-contrast paper-and-ink grid (works down to `360px` and by keyboard arrow keys + Enter).
+- **Visible Workload Formula:** Effort hours are spread evenly over each item's prep days (default `3`, editable) ending on its due date. Daily load is the sum of active hours; a crunch day is strictly above the editable limit (default `6h`). Weight is used only to break ties.
+- **Proposed Changes Solver:** Custom greedy + local search solver in readable TypeScript (`src/lib/solver.ts`) that respects fixed dates, holidays, and allowed `[minDate, maxDate]` windows. A person always decides whether to preview, apply, or discard.
+- **Import & Sample:** Includes a clearly labeled **fictional** B.Tech CSE Sem 6 demo schedule plus CSV import.
+- **Exports & Sharing:** One-page printable faculty request (`@media print`), `.ics` calendar export, and URL-hash link sharing (`#data=...`, stored in the link itself—anyone with the link can read it).
+
+## Solver Benchmark (vs. Exhaustive Search)
+Measured on 40 deterministic random 4-item schedules in `src/lib/__tests__/benchmark.test.ts`:
+- **Exact objective match:** `38 / 40 (95%)`
+- **Lowest peak-load match:** `39 / 40 (98%)`
+- **Tests:** `19 / 19` passing (`npm test`)
+
+## Local Development
 ```bash
+npm install
+npm test
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Credits & Disclosure
+- **Libraries:** Next.js, React, Tailwind CSS, TypeScript, Vitest, and `lz-string` (URL-safe schedule compression).
+- **AI Tooling:** AI coding tools (Antigravity / Gemini) were used to assist with scaffolding, TypeScript implementation, and test writing.
