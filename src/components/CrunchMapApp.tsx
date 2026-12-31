@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { CSV_TEMPLATE, parseItemsCsv } from "@/lib/csv";
 import { isValidISODate } from "@/lib/dates";
 import {
@@ -15,7 +15,12 @@ import {
   SAMPLE_SETTINGS,
 } from "@/lib/sampleData";
 import { decodeScheduleFromHash, encodeScheduleToHash } from "@/lib/share";
-import { solveSchedule, type SolverResult } from "@/lib/solver";
+import {
+  solveSchedule,
+  type SolverProgress,
+  type SolverResult,
+} from "@/lib/solver";
+import type { SolverWorkerResponse } from "@/lib/solver.worker";
 import type {
   AssessmentItem,
   DayWorkload,
@@ -45,6 +50,10 @@ export function CrunchMapApp() {
   // Solver state
   const [solverResult, setSolverResult] = useState<SolverResult | null>(null);
   const [previewProposed, setPreviewProposed] = useState<boolean>(false);
+  const [isSolving, setIsSolving] = useState<boolean>(false);
+  const [solverProgress, setSolverProgress] = useState<SolverProgress | null>(null);
+  const [solverCancelled, setSolverCancelled] = useState<boolean>(false);
+  const workerRef = useRef<Worker | null>(null);
 
   // Sharing & modals
   const [shareNotice, setShareNotice] = useState<string | null>(null);
@@ -112,14 +121,87 @@ export function CrunchMapApp() {
     : null;
 
   const invalidateSolver = () => {
+    if (workerRef.current) {
+      workerRef.current.terminate();
+      workerRef.current = null;
+    }
+    setIsSolving(false);
+    setSolverProgress(null);
+    setSolverCancelled(false);
     setSolverResult(null);
     setPreviewProposed(false);
   };
 
+  useEffect(() => {
+    return () => {
+      workerRef.current?.terminate();
+    };
+  }, []);
+
   const handleProposeChanges = () => {
-    const result = solveSchedule(items, settings);
-    setSolverResult(result);
-    setPreviewProposed(result.proposedChanges.length > 0);
+    if (workerRef.current) {
+      workerRef.current.terminate();
+      workerRef.current = null;
+    }
+    setSolverCancelled(false);
+    setSolverResult(null);
+    setPreviewProposed(false);
+
+    if (typeof Worker === "undefined") {
+      const result = solveSchedule(items, settings, { timeLimitMs: 5000 });
+      setSolverResult(result);
+      setPreviewProposed(result.proposedChanges.length > 0);
+      return;
+    }
+
+    setIsSolving(true);
+    setSolverProgress({ phase: "greedy", percent: 5, elapsedMs: 0 });
+
+    const worker = new Worker(
+      new URL("../lib/solver.worker.ts", import.meta.url)
+    );
+    workerRef.current = worker;
+
+    worker.onmessage = (event: MessageEvent<SolverWorkerResponse>) => {
+      const msg = event.data;
+      if (msg.type === "progress") {
+        setSolverProgress(msg.progress);
+      } else if (msg.type === "result") {
+        setIsSolving(false);
+        setSolverProgress(null);
+        setSolverResult(msg.result);
+        setPreviewProposed(msg.result.proposedChanges.length > 0);
+        worker.terminate();
+        workerRef.current = null;
+      }
+    };
+
+    worker.onerror = () => {
+      worker.terminate();
+      workerRef.current = null;
+      setIsSolving(false);
+      setSolverProgress(null);
+      const fallback = solveSchedule(items, settings, { timeLimitMs: 5000 });
+      setSolverResult(fallback);
+      setPreviewProposed(fallback.proposedChanges.length > 0);
+    };
+
+    worker.postMessage({
+      type: "solve",
+      items,
+      settings,
+      timeLimitMs: 5000,
+    });
+  };
+
+  const handleCancelSolver = () => {
+    if (workerRef.current) {
+      workerRef.current.terminate();
+      workerRef.current = null;
+    }
+    setIsSolving(false);
+    setSolverProgress(null);
+    setSolverCancelled(true);
   };
 
   const handleApplyProposed = () => {
@@ -549,18 +631,47 @@ export function CrunchMapApp() {
 
             <div className="border-2 border-[#171717] bg-[#FFFDF9] p-2.5 flex flex-col justify-between">
               <div className="font-mono text-[11px] uppercase text-[#525252]">
-                Solver
+                Solver (5s max)
               </div>
-              <button
-                type="button"
-                onClick={handleProposeChanges}
-                disabled={items.length === 0}
-                className="mt-1 w-full font-mono text-xs font-bold uppercase px-2.5 py-2 border-2 border-[#171717] bg-[#171717] text-white hover:bg-[#333333] disabled:opacity-40"
-              >
-                Propose Changes
-              </button>
+              {isSolving ? (
+                <div className="mt-1 space-y-1.5">
+                  <div className="font-mono text-[11px] text-[#171717]">
+                    Searching ({solverProgress?.phase ?? "greedy"}):{" "}
+                    {solverProgress?.percent ?? 0}%
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCancelSolver}
+                    className="w-full font-mono text-xs font-bold uppercase px-2.5 py-1.5 border-2 border-[#B91C1C] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#FEE2E2]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleProposeChanges}
+                  disabled={items.length === 0}
+                  className="mt-1 w-full font-mono text-xs font-bold uppercase px-2.5 py-2 border-2 border-[#171717] bg-[#171717] text-white hover:bg-[#333333] disabled:opacity-40"
+                >
+                  Propose Changes
+                </button>
+              )}
             </div>
           </section>
+
+          {solverCancelled && !isSolving && !solverResult && (
+            <div className="border-2 border-[#171717] bg-[#FEF3C7] text-[#78350F] px-3 py-2 font-mono text-xs flex items-center justify-between">
+              <span>Solver cancelled. Original schedule kept.</span>
+              <button
+                type="button"
+                onClick={() => setSolverCancelled(false)}
+                className="underline font-bold"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
 
           {/* Proposed Changes Panel (when solver has run) */}
           {solverResult && (
@@ -571,7 +682,9 @@ export function CrunchMapApp() {
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D4CFC4] pb-2">
                 <div>
                   <h2 className="font-mono text-sm font-bold uppercase">
-                    Proposed Changes (A person decides: apply or discard)
+                    {solverResult.timedOut
+                      ? "Best Plan Found So Far (5s limit reached — a person decides)"
+                      : "Proposed Changes (A person decides: apply or discard)"}
                   </h2>
                   <p className="font-mono text-xs text-[#525252] mt-0.5">
                     Peak: {solverResult.beforeMetrics.peakLoad}h -&gt;{" "}
