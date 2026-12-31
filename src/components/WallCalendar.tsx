@@ -125,7 +125,7 @@ export function WallCalendar({
         type="button"
         onClick={() => onSelectDate(date)}
         onKeyDown={(e) => handleKeyDown(e, date)}
-        aria-label={`${date}, ${totalHours} hours${isCrunch ? ", crunch day" : ""}${
+        aria-label={`${date}, ${formatHours(totalHours)} hours${isCrunch ? ", crunch day" : ""}${
           isHoliday ? ", holiday" : ""
         }`}
         aria-pressed={isSelected}
