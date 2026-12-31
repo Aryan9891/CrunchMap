@@ -1,5 +1,5 @@
 import { addDays, diffDays, eachDateInRange } from "./dates";
-import { computeDailyWorkloads, computeScheduleMetrics, roundHours } from "./formula";
+import { computeScheduleMetrics, getPrepDaysForItem, roundHours } from "./formula";
 import type {
   AssessmentItem,
   ProposedMove,
@@ -9,6 +9,7 @@ import type {
 
 const EPSILON = 1e-9;
 export const DEFAULT_FLEX_DAYS = 7;
+export const DEFAULT_TIME_LIMIT_MS = 5000;
 
 export interface CandidateScore {
   peakLoad: number;
@@ -19,8 +20,19 @@ export interface CandidateScore {
 }
 
 interface SearchScore extends CandidateScore {
-  /** Number of days tied at peakLoad (helps greedy escape multi-peak plateaus). */
   peakDayCount: number;
+}
+
+export interface SolverProgress {
+  phase: "greedy" | "local-search" | "cleanup";
+  percent: number;
+  elapsedMs: number;
+}
+
+export interface SolveOptions {
+  timeLimitMs?: number;
+  onProgress?: (progress: SolverProgress) => void;
+  shouldCancel?: () => boolean;
 }
 
 export interface SolverResult {
@@ -30,6 +42,8 @@ export interface SolverResult {
   proposedChanges: ProposedMove[];
   score: CandidateScore;
   status: "improved" | "unchanged" | "no_movable_items";
+  timedOut: boolean;
+  cancelled: boolean;
   durationMs: number;
 }
 
@@ -60,8 +74,6 @@ export function getAllowedDatesForItem(
     return [item.date];
   }
 
-  // Ensure original date is included if it's inside the window and not a holiday,
-  // or as a fallback so keeping the current schedule is always an option.
   if (!valid.includes(item.date)) {
     return [item.date, ...valid];
   }
@@ -128,22 +140,6 @@ export function compareScores(a: CandidateScore, b: CandidateScore): number {
   return a.movedWeightSum - b.movedWeightSum;
 }
 
-function scoreForSearch(
-  originalItems: AssessmentItem[],
-  candidateItems: AssessmentItem[],
-  settings: ScheduleSettings
-): SearchScore {
-  const days = computeDailyWorkloads(candidateItems, settings);
-  const { score } = scoreCandidate(originalItems, candidateItems, settings);
-  let peakDayCount = 0;
-  for (const day of days) {
-    if (Math.abs(day.totalHours - score.peakLoad) <= EPSILON) {
-      peakDayCount += 1;
-    }
-  }
-  return { ...score, peakDayCount };
-}
-
 function compareSearchScores(a: SearchScore, b: SearchScore): number {
   if (Math.abs(a.peakLoad - b.peakLoad) > EPSILON) {
     return a.peakLoad - b.peakLoad;
@@ -164,148 +160,318 @@ function compareSearchScores(a: SearchScore, b: SearchScore): number {
 }
 
 /**
- * Greedy pass: repeatedly picks the single-item date change that produces
- * the best improvement (using peakDayCount to break multi-peak plateaus).
+ * Compact numeric state for fast incremental updates.
+ * Instead of recomputing all items on every trial, moving one item only
+ * updates the `prepDays` slots it touches in `loads`.
  */
-function runGreedyPass(
-  originalItems: AssessmentItem[],
-  startItems: AssessmentItem[],
+interface IncrementalState {
+  epochDate: string;
+  spanDays: number;
+  loads: Float64Array;
+  crunchLimit: number;
+  origDay: Int32Array;
+  currDay: Int32Array;
+  prepDays: Int32Array;
+  dailyHours: Float64Array;
+  weights: Float64Array;
+  movable: Uint8Array;
+  allowedDays: number[][];
+  movesCount: number;
+  totalDaysShifted: number;
+  movedWeightSum: number;
+}
+
+function createIncrementalState(
+  items: AssessmentItem[],
   allowedByIndex: string[][],
-  settings: ScheduleSettings,
-  usePeakTieBreak = true
-): AssessmentItem[] {
-  let current = startItems.map((item) => ({ ...item }));
-  let currentSearchScore = scoreForSearch(originalItems, current, settings);
-  let currentTrueScore = scoreCandidate(originalItems, current, settings).score;
+  settings: ScheduleSettings
+): IncrementalState {
+  let minDate = items[0]?.date ?? "2027-01-01";
+  let maxDate = items[0]?.date ?? "2027-01-01";
 
-  const maxSteps = Math.max(10, originalItems.length * 6);
-
-  for (let step = 0; step < maxSteps; step++) {
-    let bestNext: AssessmentItem[] | null = null;
-    let bestSearchScore = currentSearchScore;
-    let bestTrueScore = currentTrueScore;
-
-    for (let i = 0; i < current.length; i++) {
-      if (!current[i].movable) continue;
-
-      for (const candidateDate of allowedByIndex[i]) {
-        if (candidateDate === current[i].date) continue;
-
-        const trial = current.map((item, idx) =>
-          idx === i ? { ...item, date: candidateDate } : item
-        );
-
-        if (usePeakTieBreak) {
-          const trialScore = scoreForSearch(originalItems, trial, settings);
-          if (compareSearchScores(trialScore, bestSearchScore) < 0) {
-            bestSearchScore = trialScore;
-            bestNext = trial;
-          }
-        } else {
-          const { score } = scoreCandidate(originalItems, trial, settings);
-          if (compareScores(score, bestTrueScore) < 0) {
-            bestTrueScore = score;
-            bestNext = trial;
-          }
-        }
-      }
+  for (let i = 0; i < items.length; i++) {
+    const prep = getPrepDaysForItem(items[i], settings);
+    for (const d of allowedByIndex[i]) {
+      const start = addDays(d, -(prep - 1));
+      if (diffDays(minDate, start) < 0) minDate = start;
+      if (diffDays(maxDate, d) > 0) maxDate = d;
     }
-
-    if (!bestNext) break;
-    current = bestNext;
-    currentSearchScore = bestSearchScore;
-    currentTrueScore = bestTrueScore;
   }
 
-  return current;
+  const epochDate = minDate;
+  const spanDays = Math.max(1, diffDays(epochDate, maxDate) + 1);
+  const loads = new Float64Array(spanDays);
+
+  const n = items.length;
+  const origDay = new Int32Array(n);
+  const currDay = new Int32Array(n);
+  const prepDays = new Int32Array(n);
+  const dailyHours = new Float64Array(n);
+  const weights = new Float64Array(n);
+  const movable = new Uint8Array(n);
+  const allowedDays: number[][] = new Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const item = items[i];
+    const prep = getPrepDaysForItem(item, settings);
+    const effort = Math.max(0, Number.isFinite(item.effortHours) ? item.effortHours : 0);
+    const perDay = effort / prep;
+    const dayIdx = diffDays(epochDate, item.date);
+
+    origDay[i] = dayIdx;
+    currDay[i] = dayIdx;
+    prepDays[i] = prep;
+    dailyHours[i] = perDay;
+    weights[i] = item.weight;
+    movable[i] = item.movable ? 1 : 0;
+    allowedDays[i] = allowedByIndex[i].map((d) => diffDays(epochDate, d));
+
+    for (let d = dayIdx - prep + 1; d <= dayIdx; d++) {
+      loads[d] += perDay;
+    }
+  }
+
+  return {
+    epochDate,
+    spanDays,
+    loads,
+    crunchLimit: settings.crunchLimitHours,
+    origDay,
+    currDay,
+    prepDays,
+    dailyHours,
+    weights,
+    movable,
+    allowedDays,
+    movesCount: 0,
+    totalDaysShifted: 0,
+    movedWeightSum: 0,
+  };
 }
 
 /**
- * Local search pass: tries pairwise (2-item) date moves to escape plateaus
- * where moving a single item alone doesn't lower the peak load.
+ * Moves item `idx` to `newDay` and updates ONLY the days its old and new prep
+ * windows touch, plus O(1) move/shift/weight counters.
  */
-function runLocalSearchPass(
-  originalItems: AssessmentItem[],
-  startItems: AssessmentItem[],
-  allowedByIndex: string[][],
-  settings: ScheduleSettings,
-  usePeakTieBreak = true
-): AssessmentItem[] {
-  let current = startItems.map((item) => ({ ...item }));
-  let currentSearchScore = scoreForSearch(originalItems, current, settings);
-  let currentTrueScore = scoreCandidate(originalItems, current, settings).score;
+function moveItemIncremental(state: IncrementalState, idx: number, newDay: number) {
+  const oldDay = state.currDay[idx];
+  if (oldDay === newDay) return;
 
-  const movableIndices = current
-    .map((item, idx) => (item.movable && allowedByIndex[idx].length > 1 ? idx : -1))
-    .filter((idx) => idx !== -1);
+  const prep = state.prepDays[idx];
+  const perDay = state.dailyHours[idx];
+  const loads = state.loads;
 
-  if (movableIndices.length < 2) {
-    return current;
+  for (let d = oldDay - prep + 1; d <= oldDay; d++) {
+    loads[d] -= perDay;
+  }
+  for (let d = newDay - prep + 1; d <= newDay; d++) {
+    loads[d] += perDay;
   }
 
-  let improved = true;
+  const orig = state.origDay[idx];
+  const wasMoved = oldDay !== orig;
+  const isMoved = newDay !== orig;
+
+  if (wasMoved) {
+    state.movesCount -= 1;
+    state.totalDaysShifted -= Math.abs(oldDay - orig);
+    state.movedWeightSum -= state.weights[idx];
+  }
+  if (isMoved) {
+    state.movesCount += 1;
+    state.totalDaysShifted += Math.abs(newDay - orig);
+    state.movedWeightSum += state.weights[idx];
+  }
+
+  state.currDay[idx] = newDay;
+}
+
+function readStateScore(state: IncrementalState): SearchScore {
+  const loads = state.loads;
+  const limit = state.crunchLimit;
+  let peakLoad = 0;
+  let crunchDays = 0;
+
+  for (let d = 0; d < loads.length; d++) {
+    const val = Math.round(loads[d] * 10_000) / 10_000;
+    if (val > peakLoad + EPSILON) {
+      peakLoad = val;
+    }
+    if (val > limit + EPSILON) {
+      crunchDays += 1;
+    }
+  }
+
+  let peakDayCount = 0;
+  for (let d = 0; d < loads.length; d++) {
+    const val = Math.round(loads[d] * 10_000) / 10_000;
+    if (Math.abs(val - peakLoad) <= EPSILON) {
+      peakDayCount += 1;
+    }
+  }
+
+  return {
+    peakLoad,
+    peakDayCount,
+    crunchDays,
+    movesCount: state.movesCount,
+    totalDaysShifted: state.totalDaysShifted,
+    movedWeightSum: state.movedWeightSum,
+  };
+}
+
+function itemTouchesPeakOrCrunch(
+  state: IncrementalState,
+  idx: number,
+  peakLoad: number
+): boolean {
+  const day = state.currDay[idx];
+  const prep = state.prepDays[idx];
+  const limit = state.crunchLimit;
+
+  for (let d = day - prep + 1; d <= day; d++) {
+    const val = Math.round(state.loads[d] * 10_000) / 10_000;
+    if (val > limit + EPSILON || Math.abs(val - peakLoad) <= EPSILON) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Greedy pass using incremental day-load updates.
+ */
+function runGreedyIncremental(
+  state: IncrementalState,
+  usePeakTieBreak: boolean,
+  isStopped: () => boolean
+): boolean {
+  let currentScore = readStateScore(state);
+  const maxSteps = Math.max(10, state.currDay.length * 4);
+  let anyChanged = false;
+
+  for (let step = 0; step < maxSteps; step++) {
+    if (isStopped()) break;
+
+    let bestItem = -1;
+    let bestDay = -1;
+    let bestScore = currentScore;
+
+    for (let i = 0; i < state.currDay.length; i++) {
+      if (!state.movable[i]) continue;
+      const savedDay = state.currDay[i];
+
+      for (const candidateDay of state.allowedDays[i]) {
+        if (candidateDay === savedDay) continue;
+
+        moveItemIncremental(state, i, candidateDay);
+        const trialScore = readStateScore(state);
+        const better = usePeakTieBreak
+          ? compareSearchScores(trialScore, bestScore) < 0
+          : compareScores(trialScore, bestScore) < 0;
+
+        if (better) {
+          bestScore = trialScore;
+          bestItem = i;
+          bestDay = candidateDay;
+        }
+      }
+
+      moveItemIncremental(state, i, savedDay);
+    }
+
+    if (bestItem === -1) break;
+    moveItemIncremental(state, bestItem, bestDay);
+    currentScore = bestScore;
+    anyChanged = true;
+  }
+
+  return anyChanged;
+}
+
+/**
+ * Pairwise local search pass: only considers pairs where at least one item
+ * contributes to a peak or crunch day.
+ */
+function runLocalSearchIncremental(
+  state: IncrementalState,
+  usePeakTieBreak: boolean,
+  isStopped: () => boolean
+): void {
+  const movableIndices: number[] = [];
+  for (let i = 0; i < state.currDay.length; i++) {
+    if (state.movable[i] && state.allowedDays[i].length > 1) {
+      movableIndices.push(i);
+    }
+  }
+  if (movableIndices.length < 2) return;
+
+  let currentScore = readStateScore(state);
   let guard = 0;
 
-  while (improved && guard < 15) {
-    improved = false;
+  while (guard < 12) {
+    if (isStopped()) break;
     guard += 1;
-    let bestPairTrial: AssessmentItem[] | null = null;
-    let bestPairSearchScore = currentSearchScore;
-    let bestPairTrueScore = currentTrueScore;
 
-    for (let a = 0; a < movableIndices.length; a++) {
-      for (let b = a + 1; b < movableIndices.length; b++) {
-        const idxA = movableIndices[a];
-        const idxB = movableIndices[b];
-
-        for (const dateA of allowedByIndex[idxA]) {
-          for (const dateB of allowedByIndex[idxB]) {
-            if (dateA === current[idxA].date && dateB === current[idxB].date) {
-              continue;
-            }
-
-            const trial = current.map((item, idx) => {
-              if (idx === idxA) return { ...item, date: dateA };
-              if (idx === idxB) return { ...item, date: dateB };
-              return item;
-            });
-
-            if (usePeakTieBreak) {
-              const trialScore = scoreForSearch(originalItems, trial, settings);
-              if (compareSearchScores(trialScore, bestPairSearchScore) < 0) {
-                bestPairTrial = trial;
-                bestPairSearchScore = trialScore;
-              }
-            } else {
-              const { score } = scoreCandidate(originalItems, trial, settings);
-              if (compareScores(score, bestPairTrueScore) < 0) {
-                bestPairTrial = trial;
-                bestPairTrueScore = score;
-              }
-            }
-          }
-        }
+    const hotSet = new Set<number>();
+    for (const idx of movableIndices) {
+      if (itemTouchesPeakOrCrunch(state, idx, currentScore.peakLoad)) {
+        hotSet.add(idx);
       }
     }
 
-    if (bestPairTrial) {
-      current = runGreedyPass(
-        originalItems,
-        bestPairTrial,
-        allowedByIndex,
-        settings,
-        usePeakTieBreak
-      );
-      currentSearchScore = scoreForSearch(originalItems, current, settings);
-      currentTrueScore = scoreCandidate(originalItems, current, settings).score;
-      improved = true;
+    let bestA = -1;
+    let bestB = -1;
+    let bestDayA = -1;
+    let bestDayB = -1;
+    let bestScore = currentScore;
+
+    for (let a = 0; a < movableIndices.length; a++) {
+      if (isStopped()) break;
+      const idxA = movableIndices[a];
+      const hotA = hotSet.has(idxA);
+
+      for (let b = a + 1; b < movableIndices.length; b++) {
+        if (isStopped()) break;
+        const idxB = movableIndices[b];
+        if (!hotA && !hotSet.has(idxB)) continue;
+
+        const savedA = state.currDay[idxA];
+        const savedB = state.currDay[idxB];
+
+        for (const dateA of state.allowedDays[idxA]) {
+          moveItemIncremental(state, idxA, dateA);
+          for (const dateB of state.allowedDays[idxB]) {
+            if (dateA === savedA && dateB === savedB) continue;
+
+            moveItemIncremental(state, idxB, dateB);
+            const trialScore = readStateScore(state);
+            const better = usePeakTieBreak
+              ? compareSearchScores(trialScore, bestScore) < 0
+              : compareScores(trialScore, bestScore) < 0;
+
+            if (better) {
+              bestScore = trialScore;
+              bestA = idxA;
+              bestB = idxB;
+              bestDayA = dateA;
+              bestDayB = dateB;
+            }
+          }
+        }
+
+        moveItemIncremental(state, idxA, savedA);
+        moveItemIncremental(state, idxB, savedB);
+      }
     }
+
+    if (bestA === -1) break;
+    moveItemIncremental(state, bestA, bestDayA);
+    moveItemIncremental(state, bestB, bestDayB);
+    runGreedyIncremental(state, usePeakTieBreak, isStopped);
+    currentScore = readStateScore(state);
   }
-
-  return current;
 }
-
-
 
 /**
  * Extracts the list of proposed date changes between original and solved items.
@@ -333,14 +499,15 @@ export function buildProposedMoves(
 }
 
 /**
- * Main solver: greedy + local search.
- * Proposes the fewest, smallest date changes that reduce peak load and crunch days.
+ * Main solver: incremental greedy + pruned local search with a 5s default time limit.
  */
 export function solveSchedule(
   items: AssessmentItem[],
-  settings: ScheduleSettings
+  settings: ScheduleSettings,
+  options: SolveOptions = {}
 ): SolverResult {
   const t0 = performance.now();
+  const timeLimitMs = options.timeLimitMs ?? DEFAULT_TIME_LIMIT_MS;
   const originalItems = items.map((item) => ({ ...item }));
   const beforeMetrics = computeScheduleMetrics(originalItems, settings);
   const initialScore = scoreCandidate(originalItems, originalItems, settings).score;
@@ -354,56 +521,83 @@ export function solveSchedule(
       proposedChanges: [],
       score: initialScore,
       status: "no_movable_items",
+      timedOut: false,
+      cancelled: false,
       durationMs: roundHours(performance.now() - t0),
     };
   }
 
+  let timedOut = false;
+  let cancelled = false;
+  const isStopped = () => {
+    if (cancelled || timedOut) return true;
+    if (options.shouldCancel?.()) {
+      cancelled = true;
+      return true;
+    }
+    if (performance.now() - t0 >= timeLimitMs) {
+      timedOut = true;
+      return true;
+    }
+    return false;
+  };
+
   const allowedByIndex = originalItems.map((item) =>
     getAllowedDatesForItem(item, settings)
   );
+  const state = createIncrementalState(originalItems, allowedByIndex, settings);
 
-  const afterGreedy = runGreedyPass(
-    originalItems,
-    originalItems,
-    allowedByIndex,
-    settings
-  );
-  const afterLocal = runLocalSearchPass(
-    originalItems,
-    afterGreedy,
-    allowedByIndex,
-    settings,
-    true
-  );
-  const afterPruneGreedy = runGreedyPass(
-    originalItems,
-    afterLocal,
-    allowedByIndex,
-    settings,
-    false
-  );
-  const pruned = runLocalSearchPass(
-    originalItems,
-    afterPruneGreedy,
-    allowedByIndex,
-    settings,
-    false
-  );
+  options.onProgress?.({ phase: "greedy", percent: 15, elapsedMs: 0 });
+  runGreedyIncremental(state, true, isStopped);
+
+  if (!isStopped()) {
+    options.onProgress?.({
+      phase: "local-search",
+      percent: 45,
+      elapsedMs: Math.round(performance.now() - t0),
+    });
+    runLocalSearchIncremental(state, true, isStopped);
+  }
+
+  if (!isStopped()) {
+    options.onProgress?.({
+      phase: "cleanup",
+      percent: 80,
+      elapsedMs: Math.round(performance.now() - t0),
+    });
+    runGreedyIncremental(state, false, isStopped);
+    if (!isStopped()) {
+      runLocalSearchIncremental(state, false, isStopped);
+    }
+  }
+
+  options.onProgress?.({
+    phase: "cleanup",
+    percent: 100,
+    elapsedMs: Math.round(performance.now() - t0),
+  });
+
+  const solvedItems = originalItems.map((item, idx) => ({
+    ...item,
+    date: addDays(state.epochDate, state.currDay[idx]),
+  }));
 
   const { metrics: afterMetrics, score } = scoreCandidate(
     originalItems,
-    pruned,
+    solvedItems,
     settings
   );
-  const proposedChanges = buildProposedMoves(originalItems, pruned);
+  const proposedChanges = buildProposedMoves(originalItems, solvedItems);
 
   return {
-    items: pruned,
+    items: solvedItems,
     beforeMetrics,
     afterMetrics,
     proposedChanges,
     score,
     status: proposedChanges.length > 0 ? "improved" : "unchanged",
+    timedOut,
+    cancelled,
     durationMs: roundHours(performance.now() - t0),
   };
 }
@@ -414,7 +608,7 @@ export function solveSchedule(
 export function solveExhaustiveReference(
   items: AssessmentItem[],
   settings: ScheduleSettings,
-  maxStates = 50_000
+  maxStates = 250_000
 ): SolverResult {
   const t0 = performance.now();
   const originalItems = items.map((item) => ({ ...item }));
@@ -422,34 +616,39 @@ export function solveExhaustiveReference(
   const allowedByIndex = originalItems.map((item) =>
     getAllowedDatesForItem(item, settings)
   );
+  const state = createIncrementalState(originalItems, allowedByIndex, settings);
 
-  let bestItems = originalItems;
-  let bestScore = scoreCandidate(originalItems, originalItems, settings).score;
+  let bestDays = Int32Array.from(state.currDay);
+  let bestScore: CandidateScore = readStateScore(state);
   let statesVisited = 0;
-
-  const working = originalItems.map((item) => ({ ...item }));
 
   function dfs(idx: number) {
     if (statesVisited >= maxStates) return;
-    if (idx === working.length) {
+    if (idx === state.currDay.length) {
       statesVisited += 1;
-      const { score } = scoreCandidate(originalItems, working, settings);
-      if (compareScores(score, bestScore) < 0) {
-        bestScore = score;
-        bestItems = working.map((item) => ({ ...item }));
+      const trialScore = readStateScore(state);
+      if (compareScores(trialScore, bestScore) < 0) {
+        bestScore = trialScore;
+        bestDays = Int32Array.from(state.currDay);
       }
       return;
     }
 
-    for (const date of allowedByIndex[idx]) {
-      working[idx] = { ...working[idx], date };
+    const saved = state.currDay[idx];
+    for (const day of state.allowedDays[idx]) {
+      moveItemIncremental(state, idx, day);
       dfs(idx + 1);
-      if (statesVisited >= maxStates) return;
+      if (statesVisited >= maxStates) break;
     }
-    working[idx] = { ...originalItems[idx] };
+    moveItemIncremental(state, idx, saved);
   }
 
   dfs(0);
+
+  const bestItems = originalItems.map((item, idx) => ({
+    ...item,
+    date: addDays(state.epochDate, bestDays[idx]),
+  }));
 
   const { metrics: afterMetrics } = scoreCandidate(
     originalItems,
@@ -465,6 +664,8 @@ export function solveExhaustiveReference(
     proposedChanges,
     score: bestScore,
     status: proposedChanges.length > 0 ? "improved" : "unchanged",
+    timedOut: false,
+    cancelled: false,
     durationMs: roundHours(performance.now() - t0),
   };
 }
