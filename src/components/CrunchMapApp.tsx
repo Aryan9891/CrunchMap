@@ -1232,7 +1232,10 @@ export function CrunchMapApp() {
                 />
                 <button
                   type="button"
-                  onClick={() => setCsvText(CSV_TEMPLATE)}
+                  onClick={() => {
+                    setCsvText(CSV_TEMPLATE);
+                    setCsvErrors([]);
+                  }}
                   className="px-2 py-1 border border-[#171717] bg-white hover:bg-[#EFECE4]"
                 >
                   Reset to Template
